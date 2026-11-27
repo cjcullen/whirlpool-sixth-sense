@@ -145,7 +145,7 @@ class Oven(Appliance, ABC):
         rapid_preheat: bool | None = None,
         meat_probe_target_temp: float | None = None,
         delay_cook: int | None = None,
-        operation_type: CookOperation = CookOperation.Start,
+        operation_type: CookOperation | None = None,
     ) -> bool:
         pass
 

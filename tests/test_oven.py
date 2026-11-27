@@ -9,7 +9,14 @@ from yarl import URL
 from whirlpool.appliancesmanager import AppliancesManager
 from whirlpool.auth import Auth
 from whirlpool.backendselector import BackendSelector
-from whirlpool.oven import Cavity, CavityState, CookMode, KitchenTimerState, Oven
+from whirlpool.oven import (
+    Cavity,
+    CavityState,
+    CookMode,
+    CookOperation,
+    KitchenTimerState,
+    Oven,
+)
 
 from . import DATA_DIR
 
@@ -167,7 +174,8 @@ async def test_setters(
     arguments: dict,
     expected_json: dict,
 ):
-    oven = appliances_manager.ovens[0]
+    # ovens[1] is in Standby, so default set_cook calls emit Start ("2").
+    oven = appliances_manager.ovens[1]
     expected_payload = {
         "json": {
             "body": expected_json,
@@ -216,3 +224,141 @@ async def test_cavity_state_missing_attribute_no_error(
     caplog.clear()
     assert oven.get_cavity_state(Cavity.Upper) is None
     assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    ["raw_state", "operation_type", "expected_operation"],
+    [
+        ("0", None, "2"),
+        ("1", None, "4"),
+        ("2", None, "4"),
+        (None, None, "2"),
+        ("1", CookOperation.Start, "2"),
+        ("2", CookOperation.Start, "2"),
+        ("0", CookOperation.Modify, "4"),
+    ],
+)
+async def test_set_cook_operation_type(
+    appliances_manager: AppliancesManager,
+    auth: Auth,
+    backend_selector: BackendSelector,
+    aiointercept_mock: aiointercept,
+    raw_state: str | None,
+    operation_type: CookOperation | None,
+    expected_operation: str,
+):
+    oven = appliances_manager.ovens[0]
+    with open(DATA_DIR / "mock_data.json") as f:
+        payload = json.load(f)[oven.said]
+    if raw_state is None:
+        payload["attributes"].pop("OvenUpperCavity_OpStatusState", None)
+    else:
+        payload["attributes"]["OvenUpperCavity_OpStatusState"] = {
+            "value": raw_state,
+            "updateTime": 1642475101822,
+        }
+
+    aiointercept_mock.get(
+        backend_selector.get_appliance_data_url(oven.said), payload=payload
+    )
+    assert await oven.fetch_data()
+
+    expected_body = {
+        "OvenUpperCavity_CycleSetCommonMode": "2",
+        "OvenUpperCavity_CycleSetTargetTemp": "2600",
+        "OvenUpperCavity_OpSetOperations": expected_operation,
+    }
+    expected_payload = {
+        "json": {
+            "body": expected_body,
+            "header": {"said": oven.said, "command": "setAttributes"},
+        }
+    }
+    url = backend_selector.appliance_command_url
+    aiointercept_mock.post(url, payload=expected_payload)
+
+    if operation_type is None:
+        assert await oven.set_cook(
+            mode=CookMode.Bake, cavity=Cavity.Upper, target_temp=260
+        )
+    else:
+        assert await oven.set_cook(
+            mode=CookMode.Bake,
+            cavity=Cavity.Upper,
+            target_temp=260,
+            operation_type=operation_type,
+        )
+
+    aiointercept_mock.assert_called_with(
+        url=url,
+        method="POST",
+        data=None,
+        json=expected_payload["json"],
+        headers=auth.create_headers(),
+    )
+    assert len(aiointercept_mock.requests[("POST", URL(url))]) == 1
+
+
+async def test_set_cook_operation_type_per_cavity(
+    appliances_manager: AppliancesManager,
+    auth: Auth,
+    backend_selector: BackendSelector,
+    aiointercept_mock: aiointercept,
+):
+    oven = appliances_manager.ovens[0]
+    with open(DATA_DIR / "mock_data.json") as f:
+        payload = json.load(f)[oven.said]
+    payload["attributes"]["OvenUpperCavity_OpStatusState"] = {
+        "value": "2",
+        "updateTime": 1642475101822,
+    }
+    payload["attributes"]["OvenLowerCavity_OpStatusState"] = {
+        "value": "0",
+        "updateTime": 1642475101822,
+    }
+
+    aiointercept_mock.get(
+        backend_selector.get_appliance_data_url(oven.said), payload=payload
+    )
+    assert await oven.fetch_data()
+    assert oven.get_cavity_state(Cavity.Upper) == CavityState.Cooking
+    assert oven.get_cavity_state(Cavity.Lower) == CavityState.Standby
+
+    url = backend_selector.appliance_command_url
+
+    upper_expected = {
+        "body": {
+            "OvenUpperCavity_CycleSetCommonMode": "2",
+            "OvenUpperCavity_CycleSetTargetTemp": "2000",
+            "OvenUpperCavity_OpSetOperations": "4",
+        },
+        "header": {"said": oven.said, "command": "setAttributes"},
+    }
+    aiointercept_mock.post(url, payload={"json": upper_expected})
+    assert await oven.set_cook(mode=CookMode.Bake, cavity=Cavity.Upper, target_temp=200)
+    aiointercept_mock.assert_called_with(
+        url=url,
+        method="POST",
+        data=None,
+        json=upper_expected,
+        headers=auth.create_headers(),
+    )
+
+    lower_expected = {
+        "body": {
+            "OvenLowerCavity_CycleSetCommonMode": "2",
+            "OvenLowerCavity_CycleSetTargetTemp": "1800",
+            "OvenLowerCavity_OpSetOperations": "2",
+        },
+        "header": {"said": oven.said, "command": "setAttributes"},
+    }
+    aiointercept_mock.post(url, payload={"json": lower_expected})
+    assert await oven.set_cook(mode=CookMode.Bake, cavity=Cavity.Lower, target_temp=180)
+    aiointercept_mock.assert_called_with(
+        url=url,
+        method="POST",
+        data=None,
+        json=lower_expected,
+        headers=auth.create_headers(),
+    )
+    assert len(aiointercept_mock.requests[("POST", URL(url))]) == 2

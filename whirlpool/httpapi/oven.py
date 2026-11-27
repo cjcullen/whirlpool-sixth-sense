@@ -288,8 +288,15 @@ class Oven(BaseOven, Appliance):
         rapid_preheat: bool | None = None,
         meat_probe_target_temp: float | None = None,
         delay_cook: int | None = None,
-        operation_type: CookOperation = CookOperation.Start,
+        operation_type: CookOperation | None = None,
     ) -> bool:
+        if operation_type is None:
+            operation_type = (
+                CookOperation.Modify
+                if self.get_cavity_state(cavity)
+                in (CavityState.Preheating, CavityState.Cooking)
+                else CookOperation.Start
+            )
         cavity_prefix = CAVITY_PREFIX_MAP[cavity] + "_"
         attrs: dict[str, str] = {
             cavity_prefix + ATTR_POSTFIX_COOK_MODE: COOK_MODE_MAP[mode],

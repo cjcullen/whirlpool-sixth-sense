@@ -5,6 +5,7 @@ from ..oven import (
     CavityState,
     CookMode,
     CookOperation,
+    CookTimeState,
     KitchenTimer,
 )
 from ..oven import Oven as BaseOven
@@ -39,6 +40,20 @@ class Oven(BaseOven, Appliance):
 
     @override
     def get_cook_time(self, cavity: Cavity = Cavity.Upper) -> int | None:
+        raise NotImplementedError()
+
+    @override
+    def get_cook_time_state(
+        self, cavity: Cavity = Cavity.Upper
+    ) -> CookTimeState | None:
+        raise NotImplementedError()
+
+    @override
+    def get_cook_time_remaining(self, cavity: Cavity = Cavity.Upper) -> int | None:
+        raise NotImplementedError()
+
+    @override
+    def get_cook_time_set(self, cavity: Cavity = Cavity.Upper) -> int | None:
         raise NotImplementedError()
 
     @override

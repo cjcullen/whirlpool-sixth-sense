@@ -14,6 +14,7 @@ from whirlpool.oven import (
     CavityState,
     CookMode,
     CookOperation,
+    CookTimeState,
     KitchenTimerState,
     Oven,
 )
@@ -33,6 +34,10 @@ async def test_attributes(appliances_manager: AppliancesManager):
     assert oven1.get_light(Cavity.Upper) is False
     assert oven1.get_meat_probe_status(Cavity.Upper) is False
     assert oven1.get_cook_time(Cavity.Upper) == 81
+    assert oven1.get_cook_time_state(Cavity.Upper) == CookTimeState.Standby
+    assert oven1.get_cook_time_state(Cavity.Lower) == CookTimeState.NotPresent
+    assert oven1.get_cook_time_remaining(Cavity.Upper) == 0
+    assert oven1.get_cook_time_set(Cavity.Upper) == 0
     assert oven1.get_temp(Cavity.Upper) == 37.7
     assert oven1.get_target_temp(Cavity.Upper) == 176.6
     assert oven1.get_cavity_state(Cavity.Upper) == CavityState.Preheating
@@ -54,6 +59,9 @@ async def test_attributes(appliances_manager: AppliancesManager):
     assert oven2.get_light(Cavity.Upper) is False
     assert oven2.get_meat_probe_status(Cavity.Upper) is False
     assert oven2.get_cook_time(Cavity.Upper) == 0
+    assert oven2.get_cook_time_state(Cavity.Upper) == CookTimeState.Standby
+    assert oven2.get_cook_time_remaining(Cavity.Upper) == 0
+    assert oven2.get_cook_time_set(Cavity.Upper) == 0
     assert oven2.get_temp(Cavity.Upper) is None
     assert oven2.get_target_temp(Cavity.Upper) is None
     assert oven2.get_cavity_state(Cavity.Upper) == CavityState.Standby
@@ -74,6 +82,9 @@ async def test_attributes(appliances_manager: AppliancesManager):
     assert oven3.get_light(Cavity.Upper) is False
     assert oven3.get_meat_probe_status(Cavity.Upper) is False
     assert oven3.get_cook_time(Cavity.Upper) == 0
+    assert oven3.get_cook_time_state(Cavity.Upper) == CookTimeState.Standby
+    assert oven3.get_cook_time_remaining(Cavity.Upper) == 0
+    assert oven3.get_cook_time_set(Cavity.Upper) == 0
     assert oven3.get_temp(Cavity.Upper) is None
     assert oven3.get_target_temp(Cavity.Upper) is None
     assert oven3.get_cavity_state(Cavity.Upper) == CavityState.Standby
@@ -268,3 +279,102 @@ async def test_cavity_state_missing_attribute_no_error(
     caplog.clear()
     assert oven.get_cavity_state(Cavity.Upper) is None
     assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    ["state_raw", "expected_state", "remaining_raw", "set_raw"],
+    [
+        ("0", CookTimeState.Standby, "0", "0"),
+        ("1", CookTimeState.Running, "191", "900"),
+        ("2", CookTimeState.Paused, "450", "900"),
+        ("3", CookTimeState.Completed, "0", "0"),
+        ("4", CookTimeState.NotPresent, "0", "0"),
+    ],
+)
+async def test_cook_time_attributes(
+    appliances_manager: AppliancesManager,
+    backend_selector: BackendSelector,
+    aiointercept_mock: aiointercept,
+    state_raw: str,
+    expected_state: CookTimeState,
+    remaining_raw: str,
+    set_raw: str,
+):
+    oven = appliances_manager.ovens[0]
+    with open(DATA_DIR / "mock_data.json") as f:
+        payload = json.load(f)[oven.said]
+    payload["attributes"]["OvenUpperCavity_OpStatusCookTimeState"] = {
+        "value": state_raw,
+        "updateTime": 1796345289044,
+    }
+    payload["attributes"]["OvenUpperCavity_TimeStatusCookTimeRemaining"] = {
+        "value": remaining_raw,
+        "updateTime": 1796346004830,
+    }
+    payload["attributes"]["OvenUpperCavity_TimeSetCookTimeSet"] = {
+        "value": set_raw,
+        "updateTime": 1796345289044,
+    }
+
+    aiointercept_mock.get(
+        backend_selector.get_appliance_data_url(oven.said), payload=payload
+    )
+    assert await oven.fetch_data()
+
+    assert oven.get_cook_time_state(Cavity.Upper) == expected_state
+    assert oven.get_cook_time_remaining(Cavity.Upper) == int(remaining_raw)
+    assert oven.get_cook_time_set(Cavity.Upper) == int(set_raw)
+
+
+async def test_cook_time_missing_attributes_no_error(
+    appliances_manager: AppliancesManager,
+    backend_selector: BackendSelector,
+    aiointercept_mock: aiointercept,
+    caplog: pytest.LogCaptureFixture,
+):
+    oven = appliances_manager.ovens[0]
+    with open(DATA_DIR / "mock_data.json") as f:
+        payload = json.load(f)[oven.said]
+    for key in (
+        "OvenUpperCavity_OpStatusCookTimeState",
+        "OvenUpperCavity_TimeStatusCookTimeRemaining",
+        "OvenUpperCavity_TimeSetCookTimeSet",
+    ):
+        del payload["attributes"][key]
+
+    aiointercept_mock.get(
+        backend_selector.get_appliance_data_url(oven.said), payload=payload
+    )
+    assert await oven.fetch_data()
+
+    caplog.set_level(logging.ERROR)
+    caplog.clear()
+    assert oven.get_cook_time_state(Cavity.Upper) is None
+    assert oven.get_cook_time_remaining(Cavity.Upper) is None
+    assert oven.get_cook_time_set(Cavity.Upper) is None
+    assert not caplog.records
+
+
+async def test_cook_time_state_unknown_logs_error(
+    appliances_manager: AppliancesManager,
+    backend_selector: BackendSelector,
+    aiointercept_mock: aiointercept,
+    caplog: pytest.LogCaptureFixture,
+):
+    oven = appliances_manager.ovens[0]
+    with open(DATA_DIR / "mock_data.json") as f:
+        payload = json.load(f)[oven.said]
+    payload["attributes"]["OvenUpperCavity_OpStatusCookTimeState"] = {
+        "value": "99",
+        "updateTime": 1796345289044,
+    }
+
+    aiointercept_mock.get(
+        backend_selector.get_appliance_data_url(oven.said), payload=payload
+    )
+    assert await oven.fetch_data()
+
+    caplog.set_level(logging.ERROR)
+    caplog.clear()
+    assert oven.get_cook_time_state(Cavity.Upper) is None
+    assert any("Unknown cook time state: 99" in r.message for r in caplog.records)

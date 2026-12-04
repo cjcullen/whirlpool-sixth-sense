@@ -6,6 +6,7 @@ from ..oven import (
     CavityState,
     CookMode,
     CookOperation,
+    CookTimeState,
     KitchenTimerOperations,
     KitchenTimerState,
 )
@@ -28,6 +29,9 @@ ATTR_POSTFIX_LIGHT_STATUS = "DisplaySetLightOn"
 ATTR_POSTFIX_TARGET_TEMP = "CycleSetTargetTemp"
 ATTR_POSTFIX_TEMP = "DisplStatusDisplayTemp"
 ATTR_POSTFIX_COOK_TIME = "TimeStatusCycleTimeElapsed"
+ATTR_POSTFIX_COOK_TIME_STATE = "OpStatusCookTimeState"
+ATTR_POSTFIX_COOK_TIME_REMAINING = "TimeStatusCookTimeRemaining"
+ATTR_POSTFIX_COOK_TIME_SET = "TimeSetCookTimeSet"
 ATTR_POSTFIX_STATUS_STATE = "OpStatusState"
 ATTR_POSTFIX_COOK_MODE = "CycleSetCommonMode"
 ATTR_POSTFIX_MEAT_PROBE_STATUS = "AlertStatusMeatProbePluggedIn"
@@ -39,6 +43,12 @@ ATTRVAL_CAVITY_STATE_STANDBY = "0"
 ATTRVAL_CAVITY_STATE_PREHEATING = "1"
 ATTRVAL_CAVITY_STATE_COOKING = "2"
 ATTRVAL_CAVITY_STATE_NOT_PRESENT = "4"
+
+ATTRVAL_COOK_TIME_STATE_STANDBY = "0"
+ATTRVAL_COOK_TIME_STATE_RUNNING = "1"
+ATTRVAL_COOK_TIME_STATE_PAUSED = "2"
+ATTRVAL_COOK_TIME_STATE_COMPLETED = "3"
+ATTRVAL_COOK_TIME_STATE_NOT_PRESENT = "4"
 
 ATTRVAL_CAVITY_OPERATION_CANCEL = "1"
 ATTRVAL_CAVITY_OPERATION_START = "2"
@@ -79,6 +89,14 @@ CAVITY_STATE_MAP = {
     CavityState.Preheating: ATTRVAL_CAVITY_STATE_PREHEATING,
     CavityState.Cooking: ATTRVAL_CAVITY_STATE_COOKING,
     CavityState.NotPresent: ATTRVAL_CAVITY_STATE_NOT_PRESENT,
+}
+
+COOK_TIME_STATE_MAP = {
+    CookTimeState.Standby: ATTRVAL_COOK_TIME_STATE_STANDBY,
+    CookTimeState.Running: ATTRVAL_COOK_TIME_STATE_RUNNING,
+    CookTimeState.Paused: ATTRVAL_COOK_TIME_STATE_PAUSED,
+    CookTimeState.Completed: ATTRVAL_COOK_TIME_STATE_COMPLETED,
+    CookTimeState.NotPresent: ATTRVAL_COOK_TIME_STATE_NOT_PRESENT,
 }
 
 ATTR_POSTFIX_KITCHEN_TIMER_TIME_REMAINING = "StatusTimeRemaining"
@@ -191,6 +209,34 @@ class Oven(BaseOven, Appliance):
             CAVITY_PREFIX_MAP[cavity] + "_" + ATTR_POSTFIX_COOK_TIME
         )
         return int(time) if time is not None else None
+
+    @override
+    def get_cook_time_state(
+        self, cavity: Cavity = Cavity.Upper
+    ) -> CookTimeState | None:
+        state_raw = self._get_attribute(
+            CAVITY_PREFIX_MAP[cavity] + "_" + ATTR_POSTFIX_COOK_TIME_STATE
+        )
+        if state_raw is None:
+            LOGGER.debug("Cook time state attribute missing for cavity %s", cavity)
+            return None
+        for k, v in COOK_TIME_STATE_MAP.items():
+            if v == state_raw:
+                return k
+        LOGGER.error("Unknown cook time state: %s", state_raw)
+        return None
+
+    @override
+    def get_cook_time_remaining(self, cavity: Cavity = Cavity.Upper) -> int | None:
+        return self._get_int_attribute(
+            CAVITY_PREFIX_MAP[cavity] + "_" + ATTR_POSTFIX_COOK_TIME_REMAINING
+        )
+
+    @override
+    def get_cook_time_set(self, cavity: Cavity = Cavity.Upper) -> int | None:
+        return self._get_int_attribute(
+            CAVITY_PREFIX_MAP[cavity] + "_" + ATTR_POSTFIX_COOK_TIME_SET
+        )
 
     @override
     def get_control_locked(self) -> bool | None:

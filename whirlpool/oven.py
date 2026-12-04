@@ -37,6 +37,14 @@ class CavityState(Enum):
     NotPresent = 4
 
 
+class CookTimeState(Enum):
+    Standby = 0
+    Running = 1
+    Paused = 2
+    Completed = 3
+    NotPresent = 4
+
+
 # todo: figure out/plug in what state = 2 is
 class KitchenTimerState(Enum):
     Standby = 0
@@ -94,6 +102,23 @@ class Oven(Appliance, ABC):
 
     @abstractmethod
     def get_cook_time(self, cavity: Cavity = Cavity.Upper) -> int | None:
+        pass
+
+    @abstractmethod
+    def get_cook_time_state(
+        self, cavity: Cavity = Cavity.Upper
+    ) -> CookTimeState | None:
+        """Return the cook timer state for the given cavity."""
+        pass
+
+    @abstractmethod
+    def get_cook_time_remaining(self, cavity: Cavity = Cavity.Upper) -> int | None:
+        """Return the remaining cook time in seconds for the given cavity."""
+        pass
+
+    @abstractmethod
+    def get_cook_time_set(self, cavity: Cavity = Cavity.Upper) -> int | None:
+        """Return the configured cook time in seconds for the given cavity."""
         pass
 
     @abstractmethod
